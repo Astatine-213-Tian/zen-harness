@@ -13,8 +13,11 @@ So with `remote_mode = "runtime"` the harness:
 
 It is opt-in because it needs three about:config settings that let a local program open a DevTools connection with full control of the browser. The harness never sets them itself.
 
+`zen-harness stop` turns it off again, without a second DevTools connection (Zen asks the user to allow every one). While starting, step 2 also leaves an off switch in Zen: a Unix socket in the harness's private folder which, when connected to, calls `stopAtRuntime()` on Marionette and the Remote Agent and then removes itself. It answers "busy" and does nothing while a session is open, since stopping the Remote Agent would end another tool's session. It exists only where the harness turned remote control on, so a Zen started with automation flags, or by Zen's own button, is left alone. The idle timeout and signals only end the session.
+
 ## Consequences
 
 - Firefox hard-codes the runtime port to 9222 and quits the whole browser if that port is busy, so the harness refuses runtime mode on any other port.
-- The user sees an "Allow remote control?" prompt, a robot icon and a red-striped address bar.
+- The user sees an "Allow remote control?" prompt, a robot icon and a red-striped address bar, until `zen-harness stop`.
+- Turning it on again after a `stop` goes through DevTools again, so the user sees its "Incoming connection" prompt once per turn-on rather than once per Zen run.
 - Firefox plans to confine these sessions to a separate container (Bug 2072964). If that ships, runtime sessions lose the user's logins, and this decision needs revisiting. Switch to Zen's own Remote Control button once it ships.

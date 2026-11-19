@@ -18,7 +18,8 @@ Run a snippet (helpers are pre-imported; the daemon starts on demand):
 Commands:
   zen-harness doctor     show config, Zen processes, port and session state
   zen-harness status     is the session open, and which tab is controlled
-  zen-harness stop       end the session (frees Zen for other tools)
+  zen-harness stop       end the session (frees Zen for other tools); in runtime mode
+                         also turn remote control off in Zen
   zen-harness stop --force  also end a session left open by a crashed client or another
                          tool (needs Zen's Marionette; ask the user first)
   zen-harness relaunch   quit Zen and reopen it with remote control on
@@ -127,6 +128,22 @@ def doctor(cfg):
     return 0
 
 
+def remote_control_off(cfg):
+    """Runtime mode: `stop` also turns remote control off in Zen (the next snippet turns it
+    back on). The session has ended either way, so a failure here is only reported."""
+    from . import connection
+    try:
+        state = connection.stop_runtime(cfg)
+    except connection.ConnectError as e:
+        print(f"zen-harness: {e}", file=sys.stderr)
+        return
+    if state == "off":
+        print("remote control turned off in Zen")
+    elif state == "busy":
+        print("zen-harness: another tool has a session open, so remote control stays on in Zen",
+              file=sys.stderr)
+
+
 def main():
     args = sys.argv[1:]
     cfg = helpers.CFG
@@ -158,21 +175,23 @@ def main():
               f"{ipc.send(cfg, {'meta': 'current'})['context'] or '(none yet)'}")
         return 0
     if cmd == "stop":
+        force = "--force" in args
         if ipc.daemon_alive(cfg):
             ipc.send(cfg, {"meta": "stop"})
             print("session ended")
-        elif "--force" not in args:
+        elif not force:
             print("no session")
-        if "--force" not in args:
-            return 0
-        print("zen-harness: --force ends whatever remote-control session Zen has open, "
-              "even another tool's.", file=sys.stderr)
-        from . import lease
-        try:
-            print(lease.force_release(cfg))
-        except lease.LeaseError as e:
-            print(f"zen-harness: {e}", file=sys.stderr)
-            return 1
+        if force:
+            print("zen-harness: --force ends whatever remote-control session Zen has open, "
+                  "even another tool's.", file=sys.stderr)
+            from . import lease
+            try:
+                print(lease.force_release(cfg))
+            except lease.LeaseError as e:
+                print(f"zen-harness: {e}", file=sys.stderr)
+                return 1
+        if cfg.remote_mode == "runtime":
+            remote_control_off(cfg)
         return 0
     if cmd == "relaunch":
         if ipc.daemon_alive(cfg):

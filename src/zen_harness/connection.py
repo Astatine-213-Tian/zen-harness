@@ -253,7 +253,7 @@ def start_runtime(cfg: Config, profile: Path, running: bool, timeout=10.0) -> st
             sock.unlink(missing_ok=True)
             proc = start_zen(cfg, profile, debugger_socket=sock)
             runtime.wait_for_socket(sock, 30.0, failed=lambda: failed_start(proc))
-        runtime.start(sock)
+        runtime.start(sock, runfiles.off_switch(cfg))
     except (runtime.BootstrapError, OSError, subprocess.SubprocessError) as e:
         raise ConnectError(f"could not turn on remote control inside Zen: {e}") from e
     deadline = time.time() + timeout
@@ -262,6 +262,17 @@ def start_runtime(cfg: Config, profile: Path, running: bool, timeout=10.0) -> st
             return session_url(cfg)
         time.sleep(0.2)
     raise ConnectError(f"remote control started but port {cfg.port} did not open within {timeout:.0f}s")
+
+
+def stop_runtime(cfg: Config) -> str:
+    """remote_mode=runtime: turn remote control back off inside Zen, through the off switch
+    start_runtime left there. Returns runtime.stop's answer."""
+    from . import runtime
+
+    try:
+        return runtime.stop(runfiles.off_switch(cfg))
+    except (runtime.BootstrapError, OSError) as e:
+        raise ConnectError(f"could not turn off remote control inside Zen: {e}") from e
 
 
 def connect(cfg: Config) -> str:
