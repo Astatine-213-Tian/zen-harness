@@ -41,9 +41,10 @@ def devtools_socket() -> Path:
     return socket_dir() / "devtools.sock"
 
 
-def off_switch(cfg) -> Path:
-    """Where a runtime-mode Zen listens to have its remote control turned off (see runtime.py)."""
-    return socket_dir() / f"{cfg.port}.off.sock"
+def remote_switch(cfg) -> Path:
+    """Where a runtime-mode Zen listens to have its remote control turned off and on again
+    (see runtime.py)."""
+    return socket_dir() / f"{cfg.port}.switch.sock"
 
 
 def run_dir(cfg) -> Path:
