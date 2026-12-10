@@ -84,7 +84,7 @@ foreground = "never"          # or "allow": let agents show a tab or window (in_
 | `zen-harness <<'PY' … PY` | run a snippet |
 | `zen-harness doctor` | config, Zen processes and profiles, port and session state |
 | `zen-harness status` | is a session open, which tab is controlled |
-| `zen-harness stop` | end the session (frees Zen for other tools) |
+| `zen-harness stop` | end the session (frees Zen for other tools); in runtime mode also turn remote control off in Zen |
 | `zen-harness stop --force` | also end a session a crashed client left open, without restarting Zen (ends whoever's session is open; needs Zen's Marionette) |
 | `zen-harness relaunch` | quit Zen and reopen it with remote control on |
 | `zen-harness skill` | print the agent skill |
@@ -95,7 +95,8 @@ foreground = "never"          # or "allow": let agents show a tab or window (in_
 - **Sites can tell, unless you opt into runtime mode.** In the default `flags` mode Zen is started with automation flags, so `navigator.webdriver` is `true` for every page until Zen restarts normally, and some bot-protected sites react to it. With `remote_mode = "runtime"` the harness turns remote control on inside your running Zen instead: no restart, `navigator.webdriver` stays `false`, and Firefox applies no automation prefs. It needs three about:config settings once (`remote.experimental.dynamicstart.enabled`, `devtools.chrome.enabled`, `devtools.debugger.remote-enabled`); see [install.md](install.md#optional-hide-automation-from-websites-runtime-mode). Trade-offs:
   - Those settings let a local program open a DevTools connection with full browser control. The harness opens one only for a moment, on a private socket, and closes it.
   - Firefox fixes the port to 9222.
-  - You see a robot icon and a red-striped address bar while it's on.
+  - You see a robot icon and a red-striped address bar while it's on. `zen-harness stop` turns it off again (the next snippet turns it back on); the idle timeout only ends the session.
+  - Zen asks you to allow it, in two prompts: "Incoming connection" the first time after Zen opens, and "Allow remote control?" each time a session starts. Tick "Remember my decision until the browser exits" on the second one to see it once per Zen run too.
   - Firefox plans to move such sessions into a separate container, which would hide your logins from them.
 - **Automation prefs.** In that mode Firefox also applies ~120 "recommended" automation prefs (e.g. turns off Safe Browsing) while it runs. With `automation_prefs = "skip"` (default), the harness adds `user_pref("remote.prefs.recommended", false);` to the profile's `user.js` when it launches the profile, so your everyday settings stay.
 - **Force-killing the daemon.** When the harness starts Zen it adds `--marionette` and opens the session through Marionette, which Zen ends as soon as the daemon's connection drops, even after `kill -9`. If Zen was started with only `--remote-debugging-port`, the harness falls back to a plain BiDi session, which Zen keeps after its client disappears: the daemon still ends it on errors, idle timeout and SIGTERM/SIGINT/SIGHUP, but after a `kill -9` run `zen-harness relaunch`. `zen-harness doctor` shows which kind is in use.

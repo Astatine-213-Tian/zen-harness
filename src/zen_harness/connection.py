@@ -234,7 +234,8 @@ def relaunch(cfg: Config) -> str:
 
 def start_runtime(cfg: Config, profile: Path, running: bool, timeout=10.0) -> str:
     """remote_mode=runtime: turn remote control on inside Zen without the automation flag.
-    No restart: a running Zen is asked over a short-lived DevTools socket."""
+    No restart: a running Zen is asked through the switch an earlier start left in it, or the
+    first time over a short-lived DevTools socket."""
     from . import runtime
 
     if cfg.port != runtime.RUNTIME_PORT:
@@ -245,15 +246,17 @@ def start_runtime(cfg: Config, profile: Path, running: bool, timeout=10.0) -> st
         raise ConnectError(runtime.prefs_help(missing))
     if not running and cfg.if_not_running != "launch":
         raise ConnectError("Zen is not running. Open Zen normally, then retry.")
-    sock = runtime.devtools_socket()
+    switch = runfiles.remote_switch(cfg)
     try:
-        if running:
-            runtime.request_debugger(cfg, profile, sock)
-        else:
-            sock.unlink(missing_ok=True)
-            proc = start_zen(cfg, profile, debugger_socket=sock)
-            runtime.wait_for_socket(sock, 30.0, failed=lambda: failed_start(proc))
-        runtime.start(sock)
+        if not (running and runtime.turn_on(switch)):
+            sock = runtime.devtools_socket()
+            if running:
+                runtime.request_debugger(cfg, profile, sock)
+            else:
+                sock.unlink(missing_ok=True)
+                proc = start_zen(cfg, profile, debugger_socket=sock)
+                runtime.wait_for_socket(sock, 30.0, failed=lambda: failed_start(proc))
+            runtime.start(sock, switch)
     except (runtime.BootstrapError, OSError, subprocess.SubprocessError) as e:
         raise ConnectError(f"could not turn on remote control inside Zen: {e}") from e
     deadline = time.time() + timeout
@@ -262,6 +265,17 @@ def start_runtime(cfg: Config, profile: Path, running: bool, timeout=10.0) -> st
             return session_url(cfg)
         time.sleep(0.2)
     raise ConnectError(f"remote control started but port {cfg.port} did not open within {timeout:.0f}s")
+
+
+def stop_runtime(cfg: Config) -> str:
+    """remote_mode=runtime: turn remote control back off inside Zen, through the switch
+    start_runtime left there. Returns runtime.stop's answer."""
+    from . import runtime
+
+    try:
+        return runtime.stop(runfiles.remote_switch(cfg))
+    except (runtime.BootstrapError, OSError) as e:
+        raise ConnectError(f"could not turn off remote control inside Zen: {e}") from e
 
 
 def connect(cfg: Config) -> str:

@@ -5,6 +5,8 @@ Firefox can start its Remote Agent at runtime (`startAtRuntime({isBrowserAutomat
 false})`), but Zen has no button for it yet. So the harness asks the running Zen to
 open a DevTools server on a private Unix socket (`--start-debugger-server`, forwarded
 to the running instance), evaluates the start call through it, and closes it again.
+That happens once per Zen run: the start leaves a switch in Zen (SWITCH_JS) that turns
+remote control off and on again from then on.
 """
 import json
 import os
@@ -25,20 +27,104 @@ REQUIRED_PREFS = (
     "devtools.debugger.remote-enabled",          # --start-debugger-server is honoured
 )
 
-# Marionette starts too, on any free port: a busy port would also make Firefox quit.
+# SWITCH_CODE is evaluated in a sandbox of its own so it outlives the window DevTools ran this in.
 START_JS = """(async () => {
-  const { RemoteAgent } = ChromeUtils.importESModule("chrome://remote/content/components/RemoteAgent.sys.mjs");
-  const { Marionette } = ChromeUtils.importESModule("chrome://remote/content/components/Marionette.sys.mjs");
-  const out = { bidi: RemoteAgent.running ? "running" : await RemoteAgent.startAtRuntime({ isBrowserAutomation: false }) };
-  if (!Marionette.running) {
-    const P = "marionette.port", had = Services.prefs.prefHasUserValue(P), old = had && Services.prefs.getIntPref(P);
-    Services.prefs.setIntPref(P, 0);
-    try { out.marionette = await Marionette.startAtRuntime({ isBrowserAutomation: false }); }
-    catch (e) { out.marionetteError = String(e); }
-    finally { had ? Services.prefs.setIntPref(P, old) : Services.prefs.clearUserPref(P); }
+  const sandbox = Components.utils.Sandbox(Services.scriptSecurityManager.getSystemPrincipal(),
+                                           { wantGlobalProperties: ["ChromeUtils"] });
+  const remote = Components.utils.evalInSandbox("(" + SWITCH_CODE + ")", sandbox)();
+  const out = { ...await remote.turnOn() };
+  if (out.bidi > 0) {
+    try { remote.listen(SWITCH_PATH); out.switch = true; }
+    catch (e) { out.switchError = String(e); }
   }
   return JSON.stringify(out);
 })()"""
+
+# Left inside Zen by a runtime start: a Unix socket in the harness's private folder that takes
+# one word, "on" or "off", and turns remote control on or off. So only the first turn-on of a
+# Zen run needs a DevTools connection (and its "Incoming connection" prompt): `zen-harness stop`
+# and every later turn-on go through the switch. It only exists where the harness turned remote
+# control on, and "off" only ends a remote control the switch itself turned on. "off" answers
+# "busy" while a session is open (stopping the Remote Agent would end another tool's session
+# too). The switch lives until Zen quits.
+SWITCH_JS = """() => {
+  const Cc = Components.classes, Ci = Components.interfaces;
+  const { RemoteAgent } = ChromeUtils.importESModule("chrome://remote/content/components/RemoteAgent.sys.mjs");
+  const { Marionette } = ChromeUtils.importESModule("chrome://remote/content/components/Marionette.sys.mjs");
+  const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+  const prefs = Cc["@mozilla.org/preferences-service;1"].getService(Ci.nsIPrefBranch);
+  const mainThread = Cc["@mozilla.org/thread-manager;1"].getService(Ci.nsIThreadManager).mainThread;
+  let ours = false;  // remote control is on because this switch turned it on
+
+  const turnOn = async () => {
+    if (RemoteAgent.running) return { bidi: "running" };
+    const out = { bidi: await RemoteAgent.startAtRuntime({ isBrowserAutomation: false }) };
+    ours = out.bidi > 0;
+    if (ours && !Marionette.running) {
+      // Marionette starts too, on any free port: a busy port would make Firefox quit.
+      const P = "marionette.port", had = prefs.prefHasUserValue(P), old = had && prefs.getIntPref(P);
+      prefs.setIntPref(P, 0);
+      try { out.marionette = await Marionette.startAtRuntime({ isBrowserAutomation: false }); }
+      catch (e) { out.marionetteError = String(e); }
+      finally { had ? prefs.setIntPref(P, old) : prefs.clearUserPref(P); }
+    }
+    return out;
+  };
+
+  const turnOff = async () => {
+    if (!ours || !RemoteAgent.isDynamicStartRunning) { ours = false; return "not-runtime"; }
+    // A session that was just stopped is released a moment later.
+    for (let i = 0; RemoteAgent.webDriverBiDi?.session && i < 15; i++) await new Promise(r => setTimeout(r, 200));
+    if (RemoteAgent.webDriverBiDi?.session) return "busy";
+    if (Marionette.isDynamicStartRunning) await Marionette.stopAtRuntime();
+    await RemoteAgent.stopAtRuntime();
+    ours = false;
+    return "off";
+  };
+
+  // One command at a time; the answer is one line.
+  let last = Promise.resolve();
+  const answer = command => (last = last
+    .then(() => command == "on" ? turnOn().then(JSON.stringify)
+              : command == "off" ? turnOff() : "error: unknown command")
+    .catch(e => "error: " + e));
+
+  const listen = path => {
+    const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    file.initWithPath(path);
+    if (file.exists()) file.remove(false);
+    const server = Cc["@mozilla.org/network/server-socket;1"].createInstance(Ci.nsIServerSocket);
+    server.initWithFilename(file, 0o600, 64);
+    server.asyncListen({
+      onSocketAccepted(_, transport) {
+        const done = () => transport.close(Components.results.NS_OK);
+        const input = transport.openInputStream(0, 0, 0).QueryInterface(Ci.nsIAsyncInputStream);
+        const reader = Cc["@mozilla.org/scriptableinputstream;1"].createInstance(Ci.nsIScriptableInputStream);
+        reader.init(input);
+        let command = "";
+        const onInputStreamReady = () => {
+          let n = 0;
+          try { n = reader.available(); } catch (e) {}
+          if (!n) return done();  // hung up without a command
+          command += reader.read(n);
+          if (!command.includes("\\n") && command.length < 16) {
+            return input.asyncWait({ onInputStreamReady }, 0, 0, mainThread);
+          }
+          answer(command.trim()).then(reply => {
+            // Unbuffered: the answer is in the socket before it is closed.
+            try { transport.openOutputStream(Ci.nsITransport.OPEN_UNBUFFERED, 0, 0).write(reply + "\\n", reply.length + 1); }
+            catch (e) {}
+            done();
+          });
+        };
+        input.asyncWait({ onInputStreamReady }, 0, 0, mainThread);
+      },
+      onStopListening() {},
+    });
+  };
+
+  return { turnOn, listen };
+}"""
 
 CLOSE_JS = """(() => {
   const L = ChromeUtils.importESModule("resource://devtools/shared/loader/DistinctSystemPrincipalLoader.sys.mjs", { global: "shared" });
@@ -156,15 +242,18 @@ def wait_for_socket(sock: Path, timeout, failed=lambda: ""):
                         "and that Zen is not headless (a running headless Zen ignores forwarded flags)")
 
 
-def start(sock: Path, timeout=30.0) -> dict:
-    """Connect over DevTools, start the Remote Agent (and Marionette) at runtime, close DevTools."""
+def start(sock: Path, switch_socket: Path, timeout=30.0) -> dict:
+    """Connect over DevTools, start the Remote Agent (and Marionette) at runtime and leave the
+    switch on `switch_socket`, close DevTools."""
+    start_js = (START_JS.replace("SWITCH_PATH", json.dumps(str(switch_socket)))
+                .replace("SWITCH_CODE", json.dumps(SWITCH_JS)))
     rdp = RDP(sock)
     try:
         actor = rdp.console()
         deadline = time.time() + timeout
         while True:
             try:
-                out = json.loads(rdp.evaluate(actor, START_JS))
+                out = json.loads(rdp.evaluate(actor, start_js))
                 break
             except BootstrapError as e:  # the window may still be starting up
                 if time.time() > deadline or "starting up" not in str(e) and "no window" not in str(e):
@@ -177,7 +266,53 @@ def start(sock: Path, timeout=30.0) -> dict:
     finally:
         rdp.close()
         sock.unlink(missing_ok=True)
+    return _started(out)
+
+
+def _started(out: dict) -> dict:
     if out.get("bidi") == -1:
         raise BootstrapError("Zen refused to start remote control at runtime; "
                             "is remote.experimental.dynamicstart.enabled true?")
     return out
+
+
+def _ask(switch_socket: Path, command: str, timeout: float):
+    """Send "on" or "off" to the switch start() left in Zen and return its one-line answer, or
+    None when there is no switch: the harness didn't turn remote control on in this Zen run, or
+    that Zen has quit."""
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(timeout)
+            s.connect(str(switch_socket))
+            s.sendall(command.encode() + b"\n")
+            reply = b""
+            while not reply.endswith(b"\n") and (chunk := s.recv(4096)):
+                reply += chunk
+    except (FileNotFoundError, ConnectionRefusedError):  # refused: left by a Zen that has quit
+        return None
+    answer = reply.decode(errors="replace").strip()
+    if not answer or answer.startswith("error:"):
+        raise BootstrapError(answer.removeprefix("error:").strip() or "Zen's switch closed without answering")
+    return answer
+
+
+def turn_on(switch_socket: Path, timeout=30.0):
+    """Turn remote control on through the switch, without DevTools. Returns what start() returns,
+    or None when there is no switch, so DevTools has to do it."""
+    answer = _ask(switch_socket, "on", timeout)
+    if answer is None:
+        return None
+    try:
+        return _started(json.loads(answer))
+    except ValueError:
+        raise BootstrapError(answer) from None
+
+
+def stop(switch_socket: Path, timeout=10.0) -> str:
+    """Turn remote control off through the switch. Returns "off", "busy" (a session is still
+    open, so it stays on), "not-runtime" (the switch has nothing on to turn off), or "" when
+    there is no switch."""
+    state = _ask(switch_socket, "off", timeout) or ""
+    if state not in ("", "off", "busy", "not-runtime"):
+        raise BootstrapError(state)
+    return state

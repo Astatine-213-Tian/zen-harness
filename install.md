@@ -57,7 +57,7 @@ Record the answers in the agent's global instructions (Claude Code: `~/.claude/C
 By default Zen is started with automation flags, so websites can see `navigator.webdriver = true` and some bot-protected sites react to it. Runtime mode turns remote control on inside the already-running Zen instead: no restart, and websites see a normal browser. Offer it to the user, explaining the trade-off. Only set it up if they say yes.
 
 - **Cost:** three about:config settings stay on. They let a local program open a DevTools connection with full control of the browser. zen-harness opens one only for a moment, on a private socket, and closes it again.
-- **What the user sees:** a robot icon and a red-striped address bar while remote control is on, plus an "Allow remote control?" prompt (and possibly a DevTools "Allow connection?" prompt) the first time per browser session.
+- **What the user sees:** a robot icon and a red-striped address bar while remote control is on, plus two prompts from Zen: "Incoming connection" the first time after Zen opens (click OK), and "Allow remote control?" each time a session starts (click Allow). Ticking "Remember my decision until the browser exits" on the second one makes it once per Zen run too.
 - **Port:** port 9222 must stay free for Zen. Chrome's remote debugging must use another port.
 
 If they agree, ask the user to open `about:config` in Zen themselves and set each of these to `true` (do not edit their prefs files yourself):
