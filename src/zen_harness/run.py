@@ -24,6 +24,7 @@ Commands:
                          tool (needs Zen's Marionette; ask the user first)
   zen-harness relaunch   quit Zen and reopen it with remote control on
   zen-harness skill      print the agent skill (SKILL.md)
+  zen-harness update     upgrade zen-harness with uv and refresh the installed skill
   zen-harness notes      list interaction notes (iframes, uploads, ...); notes <topic> prints one
   zen-harness --version
 
@@ -165,6 +166,9 @@ def main():
         from importlib import resources
         print(resources.files("zen_harness").joinpath("SKILL.md").read_text(), end="")
         return 0
+    if cmd == "update":
+        from . import update
+        return update.update(cfg)
     if cmd == "notes":
         return notes(args[1] if len(args) > 1 else None)
     if cmd == "status":

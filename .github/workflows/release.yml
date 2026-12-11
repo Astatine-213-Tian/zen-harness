@@ -1,0 +1,35 @@
+# Pushing a tag vX.Y.Z publishes that version to PyPI and makes a GitHub release.
+# PyPI trusts this workflow directly (trusted publishing), so there is no token to store.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: macos-latest # zen-harness is macOS-only, so the built wheel is checked there
+    environment: pypi
+    permissions:
+      id-token: write # PyPI trusted publishing
+      contents: write # the GitHub release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build
+        run: uv build
+      - name: Check that the tag is the version, and that the wheel runs and carries the skill and notes
+        run: |
+          wheel="dist/zen_harness-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          if [ ! -f "$wheel" ]; then
+            echo "::error::tag $GITHUB_REF_NAME is not the version in src/zen_harness/__init__.py (built: $(ls dist))"
+            exit 1
+          fi
+          uvx --from "$wheel" zen-harness skill > /dev/null
+          uvx --from "$wheel" zen-harness notes > /dev/null
+      - name: Publish to PyPI
+        run: uv publish
+      - name: GitHub release
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

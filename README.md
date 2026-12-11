@@ -35,12 +35,14 @@ The agent checks your machine, installs the CLI and its skill, asks you two pref
 **By hand.** Requires macOS, [Zen](https://zen-browser.app), Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv tool install git+https://github.com/Astatine-213-Tian/zen-harness
+uv tool install zen-harness
 mkdir -p ~/.claude/skills/zen-harness && zen-harness skill > ~/.claude/skills/zen-harness/SKILL.md
 zen-harness doctor
 ```
 
 Then ask your agent for a browser task. The first call connects to Zen (see [How it connects](#how-it-connects)).
+
+**Update.** `zen-harness update` upgrades the CLI and refreshes the installed skill, so one command brings a machine up to date.
 
 ## How it connects
 
@@ -88,6 +90,7 @@ foreground = "never"          # or "allow": let agents show a tab or window (in_
 | `zen-harness stop --force` | also end a session a crashed client left open, without restarting Zen (ends whoever's session is open; needs Zen's Marionette) |
 | `zen-harness relaunch` | quit Zen and reopen it with remote control on |
 | `zen-harness skill` | print the agent skill |
+| `zen-harness update` | upgrade zen-harness (`uv tool upgrade`) and refresh the skill installed in `~/.claude/skills`, `~/.codex/skills` or `~/.agents/skills` |
 
 ## Things to know
 
