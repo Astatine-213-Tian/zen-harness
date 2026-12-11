@@ -1,6 +1,6 @@
 # Navigation
 
-Know when the next page is really there: after clicks that navigate, reloads, SPA route changes.
+Know when the next page is really there, or failed to load: after clicks that navigate, reloads, SPA route changes.
 
 ## Waiting after a click
 
@@ -11,6 +11,22 @@ click("#next")
 wait_for_load()
 print(page_info()["url"])
 ```
+
+## When a page does not load
+
+`goto_url`, `new_tab` and `wait_for_load()` raise `NavigationFailed` when the page fails to load: connection refused, unknown host, bad certificate, a redirect to a dead address. The message names the page and Firefox's error; `e.url` and `e.error` hold them.
+
+```python
+try:
+    new_tab("https://intranet.example/")
+except NavigationFailed as e:
+    print(e.error)                  # NS_ERROR_UNKNOWN_HOST
+```
+
+- The tab stays controlled, on Zen's error page or on `about:blank`. Send it somewhere else with `goto_url(...)`, or `close_tab()`.
+- An HTTP error (404, 500) is still a page, so nothing is raised. Check the title or the content.
+- `NS_BINDING_ABORTED` from `goto_url` means the load was stopped, not broken: the server answered without a page (HTTP 204), or something else navigated the tab first. The tab stays where it was. After a click, `wait_for_load()` returns `True` in that case.
+- If the message says Zen was updated while it was running, no new page will load until Zen restarts (`NS_ERROR_DOCUMENT_LOAD_LISTENER_NO_PARENT_CHANNEL`, tab left on `about:blank`). Don't retry: ask the user to restart Zen. `zen-harness doctor` prints the same line.
 
 ## Reload
 

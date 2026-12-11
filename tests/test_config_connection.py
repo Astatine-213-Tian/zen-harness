@@ -68,6 +68,71 @@ def test_automation_prefs_written_once_and_only_when_skipping(tmp_path):
     assert not (other / "user.js").exists()
 
 
+def zen_install(root, version, build):
+    """A stand-in for Zen.app with only what tells its build; returns its binary's path."""
+    (root / "Zen.app/Contents/MacOS").mkdir(parents=True, exist_ok=True)
+    (root / "Zen.app/Contents/Resources").mkdir(exist_ok=True)
+    # As Zen ships it: comments, other sections, and a value with % signs.
+    (root / "Zen.app/Contents/Resources/application.ini").write_text(
+        "; This file is not used.\n[App]\nVendor=Mozilla\nName=Zen\n"
+        f"Version={version}\nBuildID={build}\n\n[AppUpdate]\nURL=https://example.com/%BUILD_TARGET%/update.xml\n")
+    return root / "Zen.app/Contents/MacOS/zen"
+
+
+def profile_started_as(profile, version, build):
+    """What Zen writes to a profile when it starts on it."""
+    profile.mkdir(exist_ok=True)
+    (profile / "compatibility.ini").write_text(
+        f"[Compatibility]\nLastVersion={version}_{build}/{build}\nLastOSABI=Darwin_aarch64-gcc3\n")
+    return profile / "compatibility.ini"
+
+
+def test_a_zen_older_than_the_installed_one_was_updated_while_running(tmp_path):
+    cfg = config.Config(zen_path=str(zen_install(tmp_path, "1.26b", "20261210081844")))
+    app_ini = connection.installed_ini(cfg)
+    assert app_ini == tmp_path / "Zen.app/Contents/Resources/application.ini"
+
+    same = connection.running_build(profile_started_as(tmp_path / "same", "1.26b", "20261210081844"))
+    assert same == "1.26b_20261210081844"
+    assert connection.updated_while_running(same, app_ini) is None
+    assert connection.restart_notice(cfg, same) == ""
+
+    older = connection.running_build(profile_started_as(tmp_path / "older", "1.24.3b", "20261101120000"))
+    assert connection.updated_while_running(older, app_ini) == ("1.24.3b", "1.26b")
+    notice = connection.restart_notice(cfg, older)
+    assert "updated while it was running (running 1.24.3b, installed 1.26b)" in notice and "restart" in notice
+
+    rebuilt = connection.running_build(profile_started_as(tmp_path / "rebuilt", "1.26b", "20261209000000"))
+    assert connection.updated_while_running(rebuilt, app_ini) == (
+        "1.26b build 20261209000000", "1.26b build 20261210081844")
+
+
+def test_an_unknown_build_is_not_reported_as_an_update(tmp_path):
+    cfg = config.Config(zen_path=str(zen_install(tmp_path, "1.26b", "20261210081844")))
+    assert connection.running_build(tmp_path / "no-profile/compatibility.ini") is None
+    (tmp_path / "broken.ini").write_text("not an ini file\n")
+    assert connection.running_build(tmp_path / "broken.ini") is None
+    assert connection.restart_notice(cfg, None) == ""
+    # No application.ini to compare with, e.g. a zen_path that is a wrapper script.
+    bare = config.Config(zen_path=str(tmp_path / "bin/zen"))
+    assert connection.restart_notice(bare, "1.24.3b_20261101120000") == ""
+
+
+def test_doctor_says_when_zen_needs_a_restart_after_an_update(tmp_path, monkeypatch, capsys):
+    from conftest import PORT
+    from zen_harness import run
+    cfg = config.Config(zen_path=str(zen_install(tmp_path, "1.26b", "20261210081844")), profile=str(tmp_path),
+                        port=int(PORT) + 4, workspace=str(tmp_path / "ws"))
+    stale, fresh = tmp_path / "stale", tmp_path / "fresh"
+    profile_started_as(stale, "1.24.3b", "20261101120000")
+    profile_started_as(fresh, "1.26b", "20261210081844")
+    monkeypatch.setattr(connection, "running_zen", lambda cfg: [(101, stale), (102, fresh), (103, None)])
+    assert run.doctor(cfg) == 0
+    lines = [line.strip() for line in capsys.readouterr().out.splitlines() if "updated while" in line]
+    assert lines == ["pid 101: Zen was updated while it was running (running 1.24.3b, installed 1.26b) "
+                     "and needs a restart: until then pages may fail to load"]
+
+
 def test_instruct_mode_explains_how_to_start(tmp_path):
     cfg = config.Config(port=9399, profile=str(tmp_path), if_not_running="instruct")
     with pytest.raises(connection.ConnectError, match="--remote-debugging-port 9399"):

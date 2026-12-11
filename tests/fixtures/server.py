@@ -1,5 +1,5 @@
 """Local HTTP server for the fixture pages, with the few routes file:// can't give:
-cookies, downloads, a JSON API and slow responses.
+cookies, downloads, a JSON API, slow responses, redirects and an answer with no page.
 
     python tests/fixtures/server.py 8771     # serve until Ctrl-C (for manual runs)
 """
@@ -51,6 +51,15 @@ class Handler(SimpleHTTPRequestHandler):
             time.sleep(int(q.get("ms", 800)) / 1000)
             return self._send("<!doctype html><title>Slow page</title><h1 id='slow'>Slow page</h1>"
                               "<a id='back' href='/tabs.html'>back</a>", "text/html")
+        if url.path == "/redirect":  # to ?to=, any address
+            self.send_response(302)
+            self.send_header("Location", q["to"])
+            self.end_headers()
+            return None
+        if url.path == "/no-content":  # HTTP 204: the browser stays on the page it is on
+            self.send_response(204)
+            self.end_headers()
+            return None
         if url.path == "/report.csv":  # a server-side download
             return self._send("id,name\n1,Toronto\n", "text/csv",
                               [("Content-Disposition", 'attachment; filename="report.csv"')])

@@ -431,13 +431,65 @@ def _leave_page(ctx, leave=False, save_wait=10.0):
         pass
 
 
+class NavigationFailed(BrowserError):
+    """A page did not load. `url` is the page that was asked for, `error` is Firefox's name
+    for what went wrong (NS_ERROR_CONNECTION_REFUSED, NS_ERROR_UNKNOWN_HOST, ...)."""
+
+    def __init__(self, url, error, note="", code=None):
+        super().__init__(f"{url} did not load: {error}{note}", code)
+        self.url, self.error = url, error
+
+
+def _navigation_failed(url, error, at=None, code=None):
+    """The NavigationFailed to raise for `url`. `at`: the address the load failed at, when a
+    redirect led away from `url`. Says so when the Zen the harness is attached to was updated
+    while running, which stops every new page from loading."""
+    note = f" (at {at})" if at and at != url else ""
+    from . import connection  # launch code that most snippets never need
+    try:
+        notice = connection.restart_notice(CFG, _send({"meta": "ping"}).get("build"))
+    except Exception:
+        notice = ""
+    if notice:
+        note += f". {notice}. Ask the user to restart Zen."
+    return NavigationFailed(url, error, note, code)
+
+
+def _load_failure(ctx, navigation, timeout):
+    """{url, error} of the request that failed, if navigation `navigation` of the tab failed to
+    load; else None. Waits up to `timeout` s for a navigation that has no outcome yet."""
+    try:
+        return _send({"meta": "failure", "context": ctx, "navigation": navigation, "timeout": timeout})["failed"]
+    except HarnessError as e:
+        if "unknown meta op" in str(e):  # a daemon started before an upgrade, still running
+            return None
+        raise
+
+
 def goto_url(url, leave=False, save_wait=10.0):
-    """Navigate the controlled tab. If the page has unsaved changes (it would ask "leave
-    page?"), waits up to `save_wait` s for them to save, then raises UnsavedChanges unless
-    leave=True. The prompt itself never opens, so the user's view never jumps to this tab."""
+    """Navigate the controlled tab. Raises NavigationFailed if the page does not load
+    (connection refused, unknown host, a Zen that can't load pages, ...).
+
+    If the page has unsaved changes (it would ask "leave page?"), waits up to `save_wait` s
+    for them to save, then raises UnsavedChanges unless leave=True. The prompt itself never
+    opens, so the user's view never jumps to this tab."""
     ctx = _ctx()
     _leave_page(ctx, leave, save_wait)
-    r = bidi("browsingContext.navigate", context=ctx, url=url, wait="interactive", _timeout=60)
+    try:
+        r = bidi("browsingContext.navigate", context=ctx, url=url, wait="interactive", _timeout=60)
+    except BrowserError as e:
+        if e.code != "unknown error":  # e.g. a URL Zen won't navigate to: its message names it
+            raise
+        # Zen's message is "unknown error: Error: NS_ERROR_CONNECTION_REFUSED".
+        error = str(e).removeprefix("unknown error:").strip().removeprefix("Error:").strip()
+        raise _navigation_failed(url, error or "unknown error", code=e.code) from None
+    if "dialog" not in r:
+        # Zen can report success for a load that failed, leaving the tab on about:blank. The
+        # navigation's own request tells; if the tab is not where it was sent and that request
+        # has no outcome yet, give it a moment.
+        failed = _load_failure(ctx, r.get("navigation"), 0.0 if r.get("url") == url else 1.0)
+        if failed:
+            raise _navigation_failed(url, failed["error"], at=failed["url"])
     out = {"url": r.get("url", url)}
     if os.environ.get("ZH_DOMAIN_SKILLS") == "1":
         site = (urlparse(url).hostname or "").removeprefix("www.").split(".")[0]
@@ -769,7 +821,8 @@ def _create_tab():
 
 
 def new_tab(url="about:blank"):
-    """Open a background tab, control it, and load `url`. Reuses the controlled tab if it is blank."""
+    """Open a background tab, control it, and load `url`. Reuses the controlled tab if it is blank.
+    Raises NavigationFailed if `url` does not load; the tab stays open and controlled."""
     cur = _send({"meta": "current"})["context"]
     if cur and url != "about:blank":
         tree = {c["context"]: c["url"] for c in _top_contexts()}
@@ -877,18 +930,23 @@ def wait(seconds=1.0):
 
 
 def _settle(ctx, need_load, timeout):
-    """Wait in the daemon until the tab is settled (GLOSSARY.md). True if settled, False on
-    timeout; DialogOpen if a dialog blocks the tab."""
+    """Wait in the daemon until the tab is settled (GLOSSARY.md). Returns {settled, failed}:
+    `settled` is False on timeout; `failed` is {url, error} if the navigation that was to bring
+    the tab its page failed to load. DialogOpen if a dialog blocks the tab."""
     return _send({"meta": "settle", "context": ctx, "need_load": need_load, "timeout": max(0.0, timeout)},
-                 timeout=timeout + 15)["settled"]
+                 timeout=timeout + 15)
 
 
 def wait_for_load(timeout=15.0):
     """Wait until the controlled tab has finished loading. After a click or js() that
     navigates, this waits for the new page rather than returning on the old one.
-    Raises DialogOpen at once if a dialog (e.g. "leave page?") blocks the tab."""
+    Raises NavigationFailed if that page did not load (the tab shows an error page, or
+    nothing), and DialogOpen at once if a dialog (e.g. "leave page?") blocks the tab."""
     ctx = _ctx()
-    return _settle(ctx, True, timeout)
+    r = _settle(ctx, True, timeout)
+    if failed := r.get("failed"):
+        raise _navigation_failed(failed["url"], failed["error"])
+    return r["settled"]
 
 
 def wait_for_element(selector, timeout=10.0, visible=False):
