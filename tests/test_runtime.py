@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import FIXTURE, PORT, kill_profile
+from conftest import FIXTURE, PORT, kill_profile, skips_update_processing
 from zen_harness import config, connection, runfiles, runtime
 
 PREFS = "".join(f'user_pref("{n}", true);\n' for n in runtime.REQUIRED_PREFS)
@@ -141,6 +141,16 @@ def test_without_a_switch_devtools_turns_remote_control_on(tmp_path, monkeypatch
         switch.unlink()
 
 
+def test_asking_a_running_zen_for_devtools_skips_update_processing(tmp_path):
+    # The Zen that forwards the flag goes on to start when the running one doesn't take it.
+    fake = tmp_path / "zen"
+    fake.write_text('#!/bin/sh\nenv > "$0.env"\nfor last; do :; done\ntouch "$last"\n')
+    fake.chmod(0o755)
+    sock = tmp_path / "run" / "devtools.sock"
+    runtime.request_debugger(config.Config(zen_path=str(fake)), tmp_path, sock)
+    assert f"{connection.SKIP_UPDATE_ENV}=1" in (tmp_path / "zen.env").read_text().splitlines()
+
+
 def test_runtime_start_has_no_automation_flag(tmp_path, env, monkeypatch):
     port = str(int(PORT) + 20)
     profile = tmp_path / "profile"
@@ -163,6 +173,7 @@ def test_runtime_start_has_no_automation_flag(tmp_path, env, monkeypatch):
 
     try:
         runtime.wait_for_socket(sock, 30)
+        assert skips_update_processing(profile)
         rdp = runtime.RDP(sock)
         assert rdp.evaluate(rdp.console(), MOVE_PORT_JS.format(port=port)) == "moved"
         assert rdp.evaluate(rdp.console(), BACK_DOOR_JS.format(path=json.dumps(str(back)))) == "open"

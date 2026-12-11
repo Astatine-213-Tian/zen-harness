@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import MARIONETTE_PORT, PORT, daemon_pids, kill_profile
+from conftest import MARIONETTE_PORT, PORT, daemon_pids, kill_profile, skips_update_processing
+from zen_harness.connection import SKIP_UPDATE_ENV
 
 
 def doctor(env):
@@ -41,7 +42,8 @@ def bidi_only_env(env):
     profile = tmp / "profile"
     profile.mkdir()
     (profile / "user.js").write_text('user_pref("remote.prefs.recommended", false);\n')
-    zen_env = {**{k: v for k, v in os.environ.items() if not k.startswith("MOZ_")}, "MOZ_HEADLESS": "1"}
+    zen_env = {**{k: v for k, v in os.environ.items() if not k.startswith("MOZ_")}, "MOZ_HEADLESS": "1",
+               SKIP_UPDATE_ENV: "1"}
     subprocess.Popen([env.get("ZH_ZEN_PATH", "/Applications/Zen.app/Contents/MacOS/zen"), "--profile",
                       str(profile), "--remote-debugging-port", port, "--headless"], env=zen_env,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -59,6 +61,12 @@ def bidi_only_env(env):
     finally:
         subprocess.run([sys.executable, "-m", "zen_harness.run", "stop"], env=e, capture_output=True)
         kill_profile(profile)
+
+
+def test_the_suites_zens_skip_update_processing(page, env, bidi_only_env):
+    # Without the switch a test Zen applies a staged update under the user's running Zen.
+    assert skips_update_processing(env["ZH_PROFILE"])
+    assert skips_update_processing(bidi_only_env["ZH_PROFILE"])
 
 
 def test_attaches_without_marionette(bidi_only_env):
