@@ -17,7 +17,7 @@ command -v uv && uv --version
 ## 2. Install the CLI
 
 ```bash
-uv tool install git+https://github.com/Astatine-213-Tian/zen-harness
+uv tool install zen-harness
 zen-harness --version
 ```
 
@@ -123,8 +123,10 @@ Expected: `🤖 Example Domain` and one line like `@e1 link "Learn more"`. Tell 
 ## Update or remove
 
 ```bash
-uv tool upgrade zen-harness                    # update; then re-run step 3 to refresh the skill
+zen-harness update                             # upgrade the CLI and refresh the installed skill
 uv tool uninstall zen-harness && rm -rf ~/.claude/skills/zen-harness
 ```
+
+`zen-harness update` refreshes the skill in `~/.claude/skills`, `~/.codex/skills` and `~/.agents/skills`, where a copy is already installed. If you saved the skill somewhere else in step 3, save `zen-harness skill` there again after updating.
 
 `~/.zen-harness` holds saved workflows (`domain-skills/`, `agent_helpers.py`); delete it only if the user says so.

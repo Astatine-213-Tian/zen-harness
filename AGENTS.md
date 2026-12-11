@@ -13,6 +13,16 @@ uv run pytest -q tests/test_settle.py   # page settle module, in-process, no Zen
 
 Tests and experiments must never touch the user's running Zen: use throwaway profiles and ports other than 9222.
 
+## Release
+
+The version is `__version__` in `src/zen_harness/__init__.py`. To release, bump it, commit, then push a tag of the same number:
+
+```bash
+git tag v0.2.0 && git push origin main v0.2.0
+```
+
+`.github/workflows/release.yml` publishes the tag to PyPI and makes the GitHub release; it fails if the tag and `__version__` differ. Each machine then gets the release with `zen-harness update`.
+
 ## Agent skills
 
 ### Issue tracker
