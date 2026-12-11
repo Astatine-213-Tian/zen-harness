@@ -21,6 +21,10 @@ PREF_LINE = 'user_pref("remote.prefs.recommended", false);'
 # Prefs Firefox applies over the profile's when started with --marionette. A busy marionette.port
 # makes Zen quit at startup, so launches ask for `marionette_port` (default 0: any free port).
 MARIONETTE_PREFS_ENV = "MOZ_MARIONETTE_PREF_STATE_ACROSS_RESTARTS"
+# A Zen that starts applies the update Zen has downloaded and staged. That replaces the app's
+# files under every Zen still running from it, and those can load no new page until they are
+# restarted. With this set, a start leaves the update where it is (Gecko 154 and later).
+SKIP_UPDATE_ENV = "MOZ_DISABLE_UPDATE_PROCESSING"
 
 
 class ConnectError(RuntimeError):
@@ -81,15 +85,20 @@ def resolve_profile(cfg: Config) -> Path:
     raise ConnectError("could not tell which Zen profile is the default; set `profile`")
 
 
-def running_zen(cfg: Config):
-    """[(pid, profile_dir or None)] for each running Zen main process."""
+def zen_pids(cfg: Config):
+    """Pids of the Zen main processes running from the app at `cfg.zen_path`."""
     out = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True).stdout
-    procs = []
+    pids = []
     for line in out.splitlines():
         pid, _, comm = line.strip().partition(" ")
         if comm.strip() == cfg.zen_path:
-            procs.append((int(pid), _profile_of(int(pid))))
-    return procs
+            pids.append(int(pid))
+    return pids
+
+
+def running_zen(cfg: Config):
+    """[(pid, profile_dir or None)] for each running Zen main process."""
+    return [(pid, _profile_of(pid)) for pid in zen_pids(cfg)]
 
 
 def _profile_of(pid: int):
@@ -158,8 +167,11 @@ def shell_line(cfg: Config, profile: Path) -> str:
 
 
 def start_zen(cfg: Config, profile: Path, debugger_socket: Path = None) -> subprocess.Popen:
-    """Start Zen detached, its output appended to the zen log."""
+    """Start Zen detached, its output appended to the zen log. Beside a Zen already running from
+    the same app, the new one skips update processing so it can't break that Zen (SKIP_UPDATE_ENV)."""
     cmd, env = zen_command(cfg, profile, debugger_socket)
+    if zen_pids(cfg):
+        env = {**env, SKIP_UPDATE_ENV: "1"}
     log = runfiles.log(cfg, "zen")
     proc = subprocess.Popen(cmd, env={**os.environ, **env}, stdin=subprocess.DEVNULL, stdout=log.open("ab"),
                             stderr=subprocess.STDOUT, start_new_session=True)

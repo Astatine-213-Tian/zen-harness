@@ -11,6 +11,12 @@ from pathlib import Path
 
 import pytest
 
+from zen_harness.connection import SKIP_UPDATE_ENV
+
+# The suite starts Zen from the app the user's own Zen runs from. Every process it starts
+# inherits this, so none of those Zens applies a staged update under the user's Zen.
+os.environ[SKIP_UPDATE_ENV] = "1"
+
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = (ROOT / "tests/fixtures/page.html").as_uri()
 # Override to run several test sessions side by side.
@@ -27,10 +33,24 @@ def daemon_pids(port=PORT):
             & pids(["lsof", "-nP", "-t", f"-iTCP@127.0.0.1:{port}", "-sTCP:ESTABLISHED"])]
 
 
-def kill_profile(profile):
+def profile_pids(profile):
+    """Pids of the Zen started on `profile`."""
     out = subprocess.run(["pgrep", "-f", "--", f"--profile {profile}"], capture_output=True, text=True).stdout
-    for pid in out.split():
-        os.kill(int(pid), signal.SIGTERM)
+    return [int(pid) for pid in out.split()]
+
+
+def kill_profile(profile):
+    for pid in profile_pids(profile):
+        os.kill(pid, signal.SIGTERM)
+
+
+def skips_update_processing(profile):
+    """True if the Zen running `profile` was started with SKIP_UPDATE_ENV set."""
+    pids = profile_pids(profile)
+    assert pids, f"no Zen is running {profile}"
+    environments = [subprocess.run(["ps", "-Eww", "-o", "command=", "-p", str(pid)],
+                                   capture_output=True, text=True).stdout for pid in pids]
+    return all(f" {SKIP_UPDATE_ENV}=1" in e for e in environments)
 
 
 @pytest.fixture(scope="session")

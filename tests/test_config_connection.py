@@ -99,6 +99,26 @@ def test_one_command_for_each_way_of_starting_zen(tmp_path):
         assert words == [f"{k}={v}" for k, v in flags_env.items()] + flags
 
 
+def test_a_start_beside_a_running_zen_skips_update_processing(tmp_path, monkeypatch):
+    # A Zen that starts applies a staged update, which breaks every Zen running from the same app.
+    fake = tmp_path / "zen"
+    fake.write_text('#!/bin/sh\nenv > "$0.env"\n')
+    fake.chmod(0o755)
+    cfg = config.Config(zen_path=str(fake), workspace=str(tmp_path / "ws"))
+    monkeypatch.delenv(connection.SKIP_UPDATE_ENV)  # the suite sets it for every Zen it starts
+
+    def started_with_the_switch():
+        connection.start_zen(cfg, tmp_path).wait(10)
+        return f"{connection.SKIP_UPDATE_ENV}=1" in (tmp_path / "zen.env").read_text().splitlines()
+
+    monkeypatch.setattr(connection, "zen_pids", lambda cfg: [])
+    assert not started_with_the_switch()  # alone, Zen updates itself as usual
+    monkeypatch.setattr(connection, "zen_pids", lambda cfg: [4242])
+    assert started_with_the_switch()
+    # The line shown to the user is for starting Zen once it has quit, so it has no switch.
+    assert connection.SKIP_UPDATE_ENV not in connection.shell_line(cfg, tmp_path)
+
+
 def test_a_failed_launch_says_why_at_once(tmp_path):
     import os
     import subprocess

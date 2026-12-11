@@ -13,6 +13,8 @@ uv run pytest -q tests/test_settle.py   # page settle module, in-process, no Zen
 
 Tests and experiments must never touch the user's running Zen: use throwaway profiles and ports other than 9222.
 
+A Zen that starts applies any update Zen has staged, replacing the app's files under every Zen still running from that app; the user's Zen then loads no new page until it restarts. `MOZ_DISABLE_UPDATE_PROCESSING=1` in the starting Zen's environment makes it leave the update alone. `tests/conftest.py` sets it for every process the suite starts, and the harness adds it whenever it starts Zen beside a running one. Set it yourself for any Zen you start another way (a script, a one-off experiment). Evidence and trade-offs: `docs/adr/0011-starts-beside-a-running-zen-skip-updates.md`.
+
 ## Release
 
 The version is `__version__` in `src/zen_harness/__init__.py`. To release, bump it, commit, then push a tag of the same number:
