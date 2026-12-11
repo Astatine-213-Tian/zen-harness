@@ -81,10 +81,15 @@ class Session:
         threading.Thread(target=self._read, daemon=True).start()
         try:
             if taken.client:
-                self.id = taken.session_id
+                self.id, about = taken.session_id, taken.capabilities or {}
             else:
-                self.id = self.call("session.new", {"capabilities": {"alwaysMatch": lease.CAPABILITIES}},
-                                    timeout=session_timeout)["sessionId"]
+                new = self.call("session.new", {"capabilities": {"alwaysMatch": lease.CAPABILITIES}},
+                                timeout=session_timeout)
+                self.id, about = new["sessionId"], new.get("capabilities") or {}
+            # The build this Zen runs as, written like a profile's compatibility.ini does:
+            # "<version>_<build id>" (connection.updated_while_running compares it).
+            version, build = about.get("browserVersion"), about.get("moz:buildID")
+            self.build = f"{version}_{build}" if version and build else None
             self.call("session.subscribe", {"events": EVENTS})
         except Exception:
             taken.release()
@@ -135,6 +140,8 @@ class Session:
             tab = self.pages.event(method, p)
         if method.startswith("network."):
             req = p.get("request", {})
+            if p.get("navigation"):  # the request that loads a document: did the navigation fail?
+                self.pages.event(method, p)
             self.last_network[ctx] = time.monotonic()
             if method == "network.beforeRequestSent":
                 self.inflight[req.get("request")] = ctx
@@ -200,7 +207,7 @@ class Session:
     def meta(self, req):
         op = req["meta"]
         if op == "ping":
-            return {"ok": True, "mode": self.mode}
+            return {"ok": True, "mode": self.mode, "build": self.build}
         agent = req.get("agent", "")
         if op == "current":
             return {"context": self.tabs.get(agent)}
@@ -211,7 +218,11 @@ class Session:
                                 float(req.get("timeout", 15.0)))
             if r["state"] == "dialog":
                 raise ipc.DialogOpen(r["dialog"])
-            return {"settled": r["state"] == "settled"}
+            # "failed": nothing more will load, but the navigation that was to bring the page failed.
+            return {"settled": r["state"] in ("settled", "failed"), "failed": r.get("failure")}
+        if op == "failure":
+            return {"failed": self.pages.failure(req.get("context") or self.tabs.get(agent), req.get("navigation"),
+                                                 float(req.get("timeout", 0.0)))}
         if op == "dialog":
             return {"dialog": self.pages.dialog(req.get("context") or self.tabs.get(agent))}
         if op == "network":

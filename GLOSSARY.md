@@ -16,6 +16,6 @@ Domain terms for zen-harness. Use them as written in code, docs, issues and test
 
 **Grace period**: how long a navigation cause gets to show up as a navigation (300 ms) before its tab counts as settled without one.
 
-**Settled**: a tab is settled when nothing it might be navigating to is still pending. Either the last navigation cause started a navigation that has finished (its new document is in place or, when waiting for a load, its load event fired), or the grace period passed without one. A dialog open in the tab stops it from settling until the dialog is answered. _Avoid_: loaded, idle (that is network idle).
+**Settled**: a tab is settled when nothing it might be navigating to is still pending. Either the last navigation cause started a navigation that has finished (its new document is in place or, when waiting for a load, its load event fired; or it failed to load, which waits report as `NavigationFailed`), or the grace period passed without one. A dialog open in the tab stops it from settling until the dialog is answered. _Avoid_: loaded, idle (that is network idle).
 
 **Page settle module**: the daemon module that tracks navigation causes, navigations, frames and dialogs per tab, and waits until a tab is settled.
