@@ -46,11 +46,10 @@ def kill_profile(profile):
 
 def skips_update_processing(profile):
     """True if the Zen running `profile` was started with SKIP_UPDATE_ENV set."""
+    from zen_harness.connection import skips_updates
     pids = profile_pids(profile)
     assert pids, f"no Zen is running {profile}"
-    environments = [subprocess.run(["ps", "-Eww", "-o", "command=", "-p", str(pid)],
-                                   capture_output=True, text=True).stdout for pid in pids]
-    return all(f" {SKIP_UPDATE_ENV}=1" in e for e in environments)
+    return all(skips_updates(pid) for pid in pids)
 
 
 @pytest.fixture(scope="session")

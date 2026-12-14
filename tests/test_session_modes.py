@@ -69,6 +69,13 @@ def test_the_suites_zens_skip_update_processing(page, env, bidi_only_env):
     assert skips_update_processing(bidi_only_env["ZH_PROFILE"])
 
 
+def test_doctor_marks_a_zen_started_with_updates_off(page, env):
+    # "Restart to update" does nothing in such a Zen; doctor is where the user learns why.
+    lines = doctor(env).splitlines()
+    at = next(i for i, line in enumerate(lines) if line.startswith("  pid ") and env["ZH_PROFILE"] in line)
+    assert "updates are off for this Zen" in lines[at + 1] and "quit Zen and open it again" in lines[at + 1]
+
+
 def test_attaches_without_marionette(bidi_only_env):
     assert "marionette: off" in doctor(bidi_only_env)
     p = subprocess.run([sys.executable, "-m", "zen_harness.run"], input="new_tab(); print(js('6 * 7'))",

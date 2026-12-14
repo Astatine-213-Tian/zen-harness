@@ -119,6 +119,26 @@ def test_a_start_beside_a_running_zen_skips_update_processing(tmp_path, monkeypa
     assert connection.SKIP_UPDATE_ENV not in connection.shell_line(cfg, tmp_path)
 
 
+def test_skips_updates_reads_the_switch_from_a_process_environment():
+    import os
+    import subprocess
+    import sys
+    base = {k: v for k, v in os.environ.items() if k != connection.SKIP_UPDATE_ENV}
+
+    def sleeper(extra):
+        # Python, not /bin/sleep: macOS hides the environment of its own binaries from ps.
+        return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={**base, **extra})
+
+    on, unset, empty = sleeper({connection.SKIP_UPDATE_ENV: "1"}), sleeper({}), sleeper({connection.SKIP_UPDATE_ENV: ""})
+    try:
+        assert connection.skips_updates(on.pid)
+        assert not connection.skips_updates(unset.pid)
+        assert not connection.skips_updates(empty.pid)  # Gecko reads an empty value as not set
+    finally:
+        for proc in (on, unset, empty):
+            proc.kill()
+
+
 def test_a_failed_launch_says_why_at_once(tmp_path):
     import os
     import subprocess

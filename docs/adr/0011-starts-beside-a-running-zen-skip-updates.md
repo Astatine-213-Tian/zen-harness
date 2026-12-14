@@ -6,6 +6,6 @@ So every Zen the harness starts while another Zen runs from the same app gets `M
 
 Consequences:
 
-- The switch stays in that Zen's environment across its own restarts (seen on the clone), so "Restart to update" there keeps the old build. The update is applied the next time Zen is quit and opened again with no switch. That is the price of not breaking the other Zen.
+- The switch stays in that Zen's environment across its own restarts (seen on the clone), so "Restart to update" there keeps the old build. The update is applied the next time Zen is quit and opened again with no switch. That is the price of not breaking the other Zen. Zen itself gives no sign of it, so `zen-harness doctor` marks each running Zen that has the switch in its environment.
 - A Zen older than Gecko 154 ignores the switch. Zen 1.24.3b is Firefox 160, which has it.
 - The harness can't stop Zen itself: opening Zen from the Dock beside a Zen the harness started applies a staged update under that one.

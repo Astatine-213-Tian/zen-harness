@@ -106,6 +106,9 @@ def doctor(cfg):
     print(f"Zen processes: {len(procs)}")
     for pid, prof in procs:
         print(f"  pid {pid}: {prof}")
+        if connection.skips_updates(pid):
+            print(f"    updates are off for this Zen (started with {connection.SKIP_UPDATE_ENV}): "
+                  '"Restart to update" will not update it; quit Zen and open it again')
     kind = connection.listener(cfg.port)
     print(f"port {cfg.port}: {({'bidi': 'Zen/Firefox remote control (BiDi)', 'cdp': 'held by a Chromium browser'}).get(kind, 'nothing listening')}")
     if kind == "bidi":

@@ -101,6 +101,15 @@ def running_zen(cfg: Config):
     return [(pid, _profile_of(pid)) for pid in zen_pids(cfg)]
 
 
+def skips_updates(pid: int) -> bool:
+    """Whether the Zen `pid` has SKIP_UPDATE_ENV in its environment. Such a Zen applies no update,
+    also not after "Restart to update", until it is quit and opened again."""
+    out = subprocess.run(["ps", "-Eww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    prefix = SKIP_UPDATE_ENV + "="
+    # Gecko reads an empty value as not set.
+    return any(word.startswith(prefix) and word != prefix for word in out.split())
+
+
 def _profile_of(pid: int):
     out = subprocess.run(["lsof", "-Fn", "-p", str(pid)], capture_output=True, text=True).stdout
     for line in out.splitlines():
