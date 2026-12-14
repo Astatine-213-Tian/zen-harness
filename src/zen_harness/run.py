@@ -109,6 +109,9 @@ def doctor(cfg):
         notice = prof and connection.restart_notice(cfg, connection.running_build(prof / "compatibility.ini"))
         if notice:
             print(f"  pid {pid}: {notice}")
+        if connection.skips_updates(pid):
+            print(f"  pid {pid}: updates are off (started with {connection.SKIP_UPDATE_ENV}): "
+                  '"Restart to update" will not update it; quit Zen and open it again')
     kind = connection.listener(cfg.port)
     print(f"port {cfg.port}: {({'bidi': 'Zen/Firefox remote control (BiDi)', 'cdp': 'held by a Chromium browser'}).get(kind, 'nothing listening')}")
     if kind == "bidi":

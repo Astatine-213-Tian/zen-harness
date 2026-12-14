@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import runfiles
 from .config import Config
+from .connection import SKIP_UPDATE_ENV
 
 # Firefox hard-codes the runtime Remote Agent to 9222 and quits the browser if it's busy.
 RUNTIME_PORT = 9222
@@ -224,8 +225,10 @@ def request_debugger(cfg: Config, profile: Path, sock: Path, timeout=15.0):
     """Ask the running Zen for a DevTools server on `sock` (the flag is forwarded to it)."""
     runfiles.private_dir(sock.parent)
     sock.unlink(missing_ok=True)
+    # This Zen only hands its flags to the running one. If that one doesn't take them (a headless
+    # Zen never does), it goes on to start, and must not apply a staged update under it.
     subprocess.run([cfg.zen_path, "--profile", str(profile), *debugger_args(sock)],
-                   capture_output=True, timeout=timeout)
+                   env={**os.environ, SKIP_UPDATE_ENV: "1"}, capture_output=True, timeout=timeout)
     wait_for_socket(sock, timeout)
 
 
