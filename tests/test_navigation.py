@@ -1,5 +1,6 @@
-"""wait_for_load / wait_for_element after actions that navigate (#1), js() scoping (#2), and
-leaving pages with unsaved changes without a prompt that would show the tab (#10, #11)."""
+"""wait_for_load / wait_for_element after actions that navigate (#1), js() scoping (#2),
+leaving pages with unsaved changes without a prompt that would show the tab (#10, #11), and
+pages that fail to load."""
 import time
 
 
@@ -138,6 +139,75 @@ print(time.time() - t < 5, page_info().get('dialog', {{}}).get('message'))
 handle_dialog()
 """)
     assert out == "True hi from frame"
+
+
+def test_a_page_that_fails_to_load_raises_with_the_url_and_the_error(zh, site, dead_url):
+    out = zh(f"""
+try:
+    new_tab({dead_url!r})
+except NavigationFailed as e:
+    print(e)
+    print(e.url == {dead_url!r}, e.error, isinstance(e, HarnessError))
+print(goto_url({site + '/forms.html'!r})['url'].endswith('/forms.html'), wait_for_load())
+""")
+    assert out.splitlines() == [f"{dead_url} did not load: NS_ERROR_CONNECTION_REFUSED",
+                                "True NS_ERROR_CONNECTION_REFUSED True",
+                                "True True"]  # the new tab stayed controlled, and loads the next page
+
+
+def test_wait_for_load_raises_when_the_new_page_fails_to_load(at, dead_url):
+    zh = at("tabs.html")
+    zh(f"js(\"document.getElementById('next').href = {dead_url!r}\")")
+    start = time.time()
+    out = zh("""
+click('#next')
+try:
+    wait_for_load()
+except NavigationFailed as e:
+    print(e)
+try:
+    wait_for_load()  # still true of the page the tab shows
+except NavigationFailed as e:
+    print(e.error)
+""")
+    assert out.splitlines() == [f"{dead_url} did not load: NS_ERROR_CONNECTION_REFUSED",
+                                "NS_ERROR_CONNECTION_REFUSED"]
+    assert time.time() - start < 5  # at once, not after wait_for_load's timeout
+
+
+def test_a_redirect_that_ends_at_a_dead_address_raises(at, site, dead_url):
+    zh = at("tabs.html")
+    asked = f"{site}/redirect?to={dead_url}"
+    out = zh(f"""
+try:
+    goto_url({asked!r})
+except NavigationFailed as e:
+    print(e.url == {asked!r}, e.error)
+""")
+    assert out == "True NS_ERROR_CONNECTION_REFUSED"
+
+
+def test_goto_url_still_follows_redirects(at, site):
+    zh = at("tabs.html")
+    out = zh(f"print(goto_url({site + '/redirect?to=/forms.html'!r})['url'], wait_for_load())")
+    assert out == f"{site}/forms.html True"
+
+
+def test_a_navigation_the_server_answers_without_a_page_keeps_the_tab(at, site):
+    # HTTP 204: nothing failed, and the tab stays on its page.
+    zh = at("tabs.html")
+    zh(f"js(\"document.getElementById('next').href = {site + '/no-content'!r}\")")
+    start = time.time()
+    out = zh("click('#next'); print(wait_for_load(), page_info()['url'].endswith('/tabs.html'))")
+    assert out == "True True"
+    assert time.time() - start < 5
+    out = zh(f"""
+try:
+    goto_url({site + '/no-content'!r})
+except NavigationFailed as e:
+    print(e.error, page_info()['url'].endswith('/tabs.html'))
+""")
+    assert out == "NS_BINDING_ABORTED True"
 
 
 def test_js_declarations_stay_local_to_each_call(page):

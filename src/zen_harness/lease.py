@@ -34,10 +34,11 @@ class Busy(LeaseError):
 
 
 class Lease:
-    def __init__(self, ws_url, client=None, session_id=None):
+    def __init__(self, ws_url, client=None, session_id=None, capabilities=None):
         self.ws_url = ws_url  # BiDi socket of the session (or, BiDi-only, where to ask for one)
         self.client = client  # the Marionette connection that owns the session, if any
         self.session_id = session_id
+        self.capabilities = capabilities  # what Zen said about itself when the session was made
         self.kind = "marionette" if client else "bidi"
         self.released = False
 
@@ -79,7 +80,7 @@ def acquire(cfg) -> Lease:
         ws_url = result.get("capabilities", {}).get("webSocketUrl")
         if not ws_url:
             raise marionette.MarionetteError("Zen made a Marionette session without WebDriver BiDi")
-        return Lease(ws_url, client, result.get("sessionId"))
+        return Lease(ws_url, client, result.get("sessionId"), result.get("capabilities"))
     except Exception as e:
         if _taken(cfg):  # someone took it after our check: closing now would end their session
             _park(cfg, client)
