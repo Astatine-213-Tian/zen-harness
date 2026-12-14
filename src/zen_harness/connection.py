@@ -115,13 +115,18 @@ def parse_lsof_ports(text):
             if line.startswith("n") and line.rsplit(":", 1)[-1].isdigit()}
 
 
-def marionette_port(cfg: Config):
-    """Marionette port of the Zen listening on `cfg.port`, or None if it runs without --marionette."""
+def listening_pid(cfg: Config):
+    """Pid of the process listening on `cfg.port`, or None."""
     out = subprocess.run(["lsof", "-nP", f"-iTCP:{cfg.port}", "-sTCP:LISTEN", "-t"],
                          capture_output=True, text=True).stdout.split()
-    if not out:
+    return int(out[0]) if out else None
+
+
+def marionette_port(cfg: Config):
+    """Marionette port of the Zen listening on `cfg.port`, or None if it runs without --marionette."""
+    pid = listening_pid(cfg)
+    if pid is None:
         return None
-    pid = int(out[0])
     profile = _profile_of(pid)
     port = read_active_port(profile) if profile else None
     if port is None:
@@ -130,6 +135,58 @@ def marionette_port(cfg: Config):
     listening = subprocess.run(["lsof", "-nP", "-a", "-p", str(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"],
                                capture_output=True, text=True).stdout
     return port if port in parse_lsof_ports(listening) else None
+
+
+def _ini_value(path, section, key):
+    ini = configparser.ConfigParser(interpolation=None, strict=False)
+    ini.optionxform = str
+    try:
+        ini.read(path)  # a missing file reads as empty
+    except (configparser.Error, UnicodeDecodeError):
+        return None
+    return ini.get(section, key, fallback=None)
+
+
+def running_build(compatibility_ini):
+    """The build of the Zen that last started on a profile, so the one running on it now:
+    "<version>_<build id>", from LastVersion in the profile's compatibility.ini. None if unknown."""
+    last = _ini_value(compatibility_ini, "Compatibility", "LastVersion")
+    return last.split("/")[0] if last else None
+
+
+def updated_while_running(running, application_ini):
+    """(running, installed) when a running Zen is not the build installed now, e.g.
+    ("1.24.3b", "1.26b"); None when it is, or when either side is unknown.
+
+    `running` is "<version>_<build id>": what the live session reports, or running_build() of
+    the profile. An update that replaces Zen's files under a running Zen leaves it unable to
+    start the processes that load pages, until it restarts. File times are a weaker signal:
+    they say when the update was built or downloaded, not when it replaced the files."""
+    version = _ini_value(application_ini, "App", "Version")
+    build = _ini_value(application_ini, "App", "BuildID")
+    if not (running and version and build) or running == f"{version}_{build}":
+        return None
+    ran, _, ran_build = running.rpartition("_")
+    if ran and ran != version:
+        return ran, version
+    return f"{ran or version} build {ran_build}", f"{version} build {build}"
+
+
+def installed_ini(cfg: Config) -> Path:
+    """application.ini of the Zen at `cfg.zen_path`: in the app bundle's Resources on macOS,
+    elsewhere beside the binary."""
+    binary = Path(cfg.zen_path)
+    bundled = binary.parent.parent / "Resources" / "application.ini"
+    return bundled if bundled.is_file() else binary.parent / "application.ini"
+
+
+def restart_notice(cfg: Config, running) -> str:
+    """One line saying that a Zen running as build `running` was updated while running, or ''."""
+    found = updated_while_running(running, installed_ini(cfg))
+    if not found:
+        return ""
+    return (f"Zen was updated while it was running (running {found[0]}, installed {found[1]}) and needs a "
+            "restart: until then pages may fail to load")
 
 
 def _same(a, b) -> bool:

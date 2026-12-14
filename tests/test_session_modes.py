@@ -17,10 +17,25 @@ def doctor(env):
                           capture_output=True, text=True, timeout=60).stdout
 
 
+def session_build(env):
+    """The build the daemon's session says Zen runs as."""
+    p = subprocess.run([sys.executable, "-m", "zen_harness.run"], env=env, capture_output=True, text=True,
+                       input="from zen_harness import ipc; print(ipc.send(CFG, {'meta': 'ping'})['build'])", timeout=120)
+    return p.stdout.strip()
+
+
+def profile_build(env):
+    """The build Zen wrote to its profile when it started: what doctor compares with the installed one."""
+    from zen_harness import connection
+    return connection.running_build(Path(env["ZH_PROFILE"]) / "compatibility.ini")
+
+
 def test_launch_uses_marionette_on_the_configured_port(page, env):
     out = doctor(env)
     assert f"marionette: port {MARIONETTE_PORT}" in out
     assert "session via Marionette" in out
+    assert "updated while" not in out
+    assert session_build(env) == profile_build(env) and profile_build(env)  # both known, and the same
 
 
 def test_force_killed_daemon_does_not_lock_zen(page):
@@ -67,6 +82,7 @@ def test_attaches_without_marionette(bidi_only_env):
                        env=bidi_only_env, capture_output=True, text=True, timeout=120)
     assert p.stdout.strip() == "42", p.stderr
     assert "session is BiDi-only" in doctor(bidi_only_env)
+    assert session_build(bidi_only_env) == profile_build(bidi_only_env) and profile_build(bidi_only_env)
 
 
 def orphan_session(port):

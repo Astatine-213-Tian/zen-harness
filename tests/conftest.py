@@ -63,6 +63,15 @@ def site():
 
 
 @pytest.fixture
+def dead_url():
+    """An address nothing listens at, so loading it fails with a refused connection."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return f"http://127.0.0.1:{s.getsockname()[1]}/"
+
+
+@pytest.fixture
 def zh(env):
     """Run a snippet; return stdout. Raises with stderr on a non-zero exit."""
     def run(code, check=True):

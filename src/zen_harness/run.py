@@ -106,6 +106,9 @@ def doctor(cfg):
     print(f"Zen processes: {len(procs)}")
     for pid, prof in procs:
         print(f"  pid {pid}: {prof}")
+        notice = prof and connection.restart_notice(cfg, connection.running_build(prof / "compatibility.ini"))
+        if notice:
+            print(f"  pid {pid}: {notice}")
     kind = connection.listener(cfg.port)
     print(f"port {cfg.port}: {({'bidi': 'Zen/Firefox remote control (BiDi)', 'cdp': 'held by a Chromium browser'}).get(kind, 'nothing listening')}")
     if kind == "bidi":

@@ -84,7 +84,7 @@ foreground = "never"          # or "allow": let agents show a tab or window (in_
 | Command | What it does |
 |---|---|
 | `zen-harness <<'PY' … PY` | run a snippet |
-| `zen-harness doctor` | config, Zen processes and profiles, port and session state |
+| `zen-harness doctor` | config, Zen processes and profiles (and whether Zen needs a restart after an update), port and session state |
 | `zen-harness status` | is a session open, which tab is controlled |
 | `zen-harness stop` | end the session (frees Zen for other tools); in runtime mode also turn remote control off in Zen |
 | `zen-harness stop --force` | also end a session a crashed client left open, without restarting Zen (ends whoever's session is open; needs Zen's Marionette) |
